@@ -1,7 +1,6 @@
 package sporemodder.file.pdr;
 
 import java.io.File;
-import java.io.PrintWriter;
 
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
@@ -9,11 +8,10 @@ import sporemodder.HashManager;
 import sporemodder.ProjectManager;
 import sporemodder.UIManager;
 import sporemodder.file.Converter;
-import sporemodder.file.DocumentException;
 import sporemodder.file.ResourceKey;
-import sporemodder.file.argscript.ArgScriptStream;
 import sporemodder.file.dbpf.DBPFPacker;
 import sporemodder.file.filestructures.FileStream;
+import sporemodder.file.filestructures.MemoryStream;
 import sporemodder.file.filestructures.StreamReader;
 import sporemodder.file.filestructures.StreamWriter;
 import sporemodder.util.ProjectItem;
@@ -33,7 +31,7 @@ public class PatchDataResourceConverter implements Converter {
 			}
 		}
 
-        pdr.toArgScript(outputFolder);
+		pdr.writeFiles(outputFolder);
 
         return true;
 	}
@@ -45,42 +43,34 @@ public class PatchDataResourceConverter implements Converter {
 
 	@Override
 	public boolean encode(File input, StreamWriter output) throws Exception {
-		// BinaryEditorModelFile bem = new BinaryEditorModelFile();
-		// ArgScriptStream<GaitFile> stream = bem.generateStream();
-		// stream.setFolder(input.getParentFile());
-		// stream.setFastParsing(true);
-		// stream.process(input);
-		// bem.write(output);
+		PatchDataResourceFile pdr = new PatchDataResourceFile();
+		pdr.process(input, null);
+		pdr.write(output);
+		
 		return true;
 	}
 
 	@Override
 	public boolean encode(File input, DBPFPacker packer, int groupID) throws Exception {
 		if (isEncoder(input)) {
-			// GaitFile gait = new GaitFile();
-			// ArgScriptStream<GaitFile> stream = gait.generateStream();
-			// stream.setFolder(input.getParentFile());
-			// stream.setFastParsing(true);
-			// stream.process(input);
-			
-			// if (!stream.getErrors().isEmpty()) {
-			// 	throw new DocumentException(stream.getErrors().get(0));
-			// }
-			
-			// String[] splits = input.getName().split("\\.", 2);
-			
-			// ResourceKey name = packer.getTemporaryName();
-			// name.setInstanceID(HashManager.get().getFileHash(splits[0]));
-			// name.setGroupID(groupID);
-			// name.setTypeID(TYPE_ID);
-			
-			// packer.writeFile(name, output -> gait.write(output));
-			
-			return true;
+			try (MemoryStream output = new MemoryStream()) {
+				PatchDataResourceFile pdr = new PatchDataResourceFile();
+				pdr.process(input, packer);
+				pdr.write(output);
+				
+				String[] splits = input.getName().split("\\.", 2);
+				
+				ResourceKey name = packer.getTemporaryName();
+				name.setInstanceID(HashManager.get().getFileHash(splits[0]));
+				name.setGroupID(groupID);
+				name.setTypeID(TYPE_ID);
+				
+				packer.writeFile(name, output.getRawData(), (int)output.length());
+				
+				return true;
+			}
 		}
-		else {
-			return false;
-		}
+		return false;
 	}
 
 	@Override
@@ -107,7 +97,7 @@ public class PatchDataResourceConverter implements Converter {
 
 	@Override
 	public boolean isEnabledByDefault() {
-		return true;
+		return false;
 	}
 
 	@Override
@@ -121,7 +111,7 @@ public class PatchDataResourceConverter implements Converter {
 		if (!item.isRoot()) {
 			
 			if (item.isMod() && isEncoder(item.getFile())) {
-				MenuItem menuItem = new MenuItem("Convert to BEM");
+				MenuItem menuItem = new MenuItem("Pack to PDR");
 				menuItem.setMnemonicParsing(false);
 				menuItem.setOnAction(event -> {
 					// This is after isEncoder(), so we can assume it has extension
@@ -129,7 +119,7 @@ public class PatchDataResourceConverter implements Converter {
 					File file = new File(item.getFile().getParentFile(), name);
 					
 					boolean result = UIManager.get().tryAction(() -> {
-						try (FileStream stream = new FileStream(new File(item.getFile().getParentFile(), name), "rw")) {
+						try (FileStream stream = new FileStream(file, "rw")) {
 							encode(item.getFile(), stream);
 							
 							ProjectManager.get().selectItem(ProjectManager.get().getSiblingItem(item, name));
@@ -146,7 +136,7 @@ public class PatchDataResourceConverter implements Converter {
 				ResourceKey key = ProjectManager.get().getResourceKey(item);
 				
 				if (isDecoder(key)) {
-					MenuItem menuItem = new MenuItem("Unpack into .pd/.snr files");
+					MenuItem menuItem = new MenuItem("Unpack into .pd and .snr files");
 					menuItem.setMnemonicParsing(false);
 					menuItem.setOnAction(event -> {
 						final File outputFile = Converter.getOutputFile(key, item.getFile().getParentFile(), "unpacked");

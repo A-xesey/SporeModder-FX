@@ -9,7 +9,9 @@ import sporemodder.HashManager;
 import sporemodder.ProjectManager;
 import sporemodder.UIManager;
 import sporemodder.file.Converter;
+import sporemodder.file.DocumentException;
 import sporemodder.file.ResourceKey;
+import sporemodder.file.argscript.ArgScriptStream;
 import sporemodder.file.dbpf.DBPFPacker;
 import sporemodder.file.filestructures.FileStream;
 import sporemodder.file.filestructures.StreamReader;
@@ -36,13 +38,42 @@ public class CityMusicPlannerConverter implements Converter {
 		return decode(stream, Converter.getOutputFile(key, outputFolder, "cmp_t"));
 	}
 
+
 	@Override
 	public boolean encode(File input, StreamWriter output) throws Exception {
-		return false;
+		CityMusicPlannerFile cmp = new CityMusicPlannerFile();
+		ArgScriptStream<CityMusicPlannerFile> stream = cmp.generateStream();
+		stream.setFolder(input.getParentFile());
+		stream.setFastParsing(true);
+		stream.process(input);
+		cmp.write(output);
+		return true;
 	}
 
 	@Override
 	public boolean encode(File input, DBPFPacker packer, int groupID) throws Exception {
+		if (isEncoder(input)) {
+			CityMusicPlannerFile cmp = new CityMusicPlannerFile();
+			ArgScriptStream<CityMusicPlannerFile> stream = cmp.generateStream();
+			stream.setFolder(input.getParentFile());
+			stream.setFastParsing(true);
+			stream.process(input);
+			
+			if (!stream.getErrors().isEmpty()) {
+				throw new DocumentException(stream.getErrors().get(0));
+			}
+			
+			String[] splits = input.getName().split("\\.", 2);
+			
+			ResourceKey name = packer.getTemporaryName();
+			name.setInstanceID(HashManager.get().getFileHash(splits[0]));
+			name.setGroupID(groupID);
+			name.setTypeID(TYPE_ID);
+			
+			packer.writeFile(name, output -> cmp.write(output));
+			
+			return true;
+		}
 		return false;
 	}
 
@@ -59,12 +90,13 @@ public class CityMusicPlannerConverter implements Converter {
 	
 	@Override
 	public boolean isEncoder(File file) {
-		return false;
+		checkExtensions();
+		return file.isFile() && file.getName().endsWith("." + extension + ".cmp_t");
 	}
 
 	@Override
 	public String getName() {
-		return "City Music Planner (." + HashManager.get().getTypeName(TYPE_ID) + ")";
+		return "City Music Planner (" + HashManager.get().getTypeName(TYPE_ID) + ")";
 	}
 
 	@Override
@@ -83,6 +115,26 @@ public class CityMusicPlannerConverter implements Converter {
 		if (!item.isRoot()) {
 			
 			if (item.isMod() && isEncoder(item.getFile())) {
+				MenuItem menuItem = new MenuItem("Convert to CMP");
+				menuItem.setMnemonicParsing(false);
+				menuItem.setOnAction(event -> {
+					// This is after isEncoder(), so we can assume it has extension
+					final String name = item.getName().substring(0, item.getName().lastIndexOf("."));
+					File file = new File(item.getFile().getParentFile(), name);
+					
+					boolean result = UIManager.get().tryAction(() -> {
+						try (FileStream stream = new FileStream(file, "rw")) {
+							encode(item.getFile(), stream);
+							
+							ProjectManager.get().selectItem(ProjectManager.get().getSiblingItem(item, name));
+						}
+					}, "Cannot encode file.");
+					if (!result) {
+						// Delete the file, as it hasn't been written properly
+						file.delete();
+					}
+				});
+				contextMenu.getItems().add(menuItem);
 			}
 			else {
 				ResourceKey key = ProjectManager.get().getResourceKey(item);

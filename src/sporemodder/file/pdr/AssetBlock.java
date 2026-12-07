@@ -1,16 +1,18 @@
 package sporemodder.file.pdr;
 
 import java.io.IOException;
-import java.sql.Array;
 
+import sporemodder.file.filestructures.FileStream;
 import sporemodder.file.filestructures.Stream.StringEncoding;
 import sporemodder.file.filestructures.StreamReader;
+import sporemodder.file.filestructures.StreamWriter;
 
 
 public class AssetBlock {
     private String assetName;
     private String extension;
-    private String chunk;
+    private byte[] chunk;
+    private int chunkLength;
 
 	public String getName() {
 		return assetName;
@@ -18,8 +20,19 @@ public class AssetBlock {
 	public String getExtension() {
 		return extension;
 	}
-	public String getChunk() {
+	public byte[] getChunk() {
 		return chunk;
+	}
+	public void setName(String input) {
+		assetName = input;
+	}
+	public void setExtension(String input) {
+		extension = input;
+	}
+	public void setChunk(FileStream stream) throws IOException {
+        chunkLength = (int)stream.length();
+        chunk = new byte[chunkLength];
+        stream.readBytes(chunk);
 	}
 
     public void read(StreamReader in, int version, String ext) throws IOException {
@@ -39,8 +52,26 @@ public class AssetBlock {
         }
         else throw new IOException("AssetBlock Error: unsupported EAPD Binary Patch version: " + version);
 
-        byte[] b = new byte[in.readLEInt()];
-        in.readBytes(b);
-        chunk = new String(b);
+        assetName = assetName.trim();
+        extension = extension.trim();
+
+        chunkLength = in.readLEInt();
+        chunk = new byte[chunkLength];
+        in.readBytes(chunk);
+    }
+
+    public void write(StreamWriter out) throws IOException {
+        // name padding
+        while ((4 + assetName.length()) % 4 != 0 || assetName.charAt(assetName.length() - 1) != '\u0000') {
+            assetName += '\u0000';
+        }
+        // extension padding
+        while (extension.length() != 4) extension += '\u0000';
+        out.writeLEInt(assetName.length());
+        out.writeString(assetName, StringEncoding.ASCII);
+        out.writeString(extension, StringEncoding.ASCII);
+
+        out.writeLEInt(chunkLength);
+        out.write(chunk);
     }
 }
